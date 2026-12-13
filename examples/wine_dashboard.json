@@ -1,0 +1,81 @@
+{
+  "title": "Wine Chemistry Explorer",
+  "subtitle": "Explore chemical measurements and compare the three wine classes.",
+  "data_label": "UCI Wine dataset",
+  "filters": [
+    {
+      "column": "class",
+      "label": "Wine class",
+      "type": "categorical"
+    },
+    {
+      "column": "alcohol",
+      "label": "Alcohol measurement",
+      "type": "numeric"
+    }
+  ],
+  "kpis": [
+    {
+      "label": "Samples in view",
+      "column": "__rows__",
+      "aggregation": "count",
+      "decimals": 0
+    },
+    {
+      "label": "Classes represented",
+      "column": "class",
+      "aggregation": "nunique",
+      "decimals": 0
+    },
+    {
+      "label": "Average alcohol",
+      "column": "alcohol",
+      "aggregation": "mean",
+      "decimals": 2
+    },
+    {
+      "label": "Average flavanoids",
+      "column": "flavanoids",
+      "aggregation": "mean",
+      "decimals": 2
+    }
+  ],
+  "charts": [
+    {
+      "type": "scatter",
+      "title": "Alcohol vs. Colour Intensity",
+      "x": "alcohol",
+      "y": "color_intensity",
+      "color": "class",
+      "x_label": "Alcohol",
+      "y_label": "Colour intensity"
+    },
+    {
+      "type": "bar",
+      "title": "Average Flavanoids by Class",
+      "x": "class",
+      "y": "flavanoids",
+      "aggregation": "mean",
+      "x_label": "Wine class",
+      "y_label": "Average flavanoids",
+      "sort_desc": true
+    },
+    {
+      "type": "box",
+      "title": "Malic Acid Distribution by Class",
+      "x": "class",
+      "y": "malic_acid",
+      "x_label": "Wine class",
+      "y_label": "Malic acid"
+    },
+    {
+      "type": "histogram",
+      "title": "Proline Distribution",
+      "x": "proline",
+      "color": "class",
+      "x_label": "Proline",
+      "y_label": "Number of samples",
+      "nbins": 20
+    }
+  ]
+}
