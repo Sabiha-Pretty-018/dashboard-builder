@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+import csv
+import io
 
 import pandas as pd
 import plotly.express as px
@@ -10,6 +12,141 @@ import plotly.express as px
 SUPPORTED_CHARTS = {"line", "bar", "scatter", "histogram", "box", "pie"}
 SUPPORTED_AGGREGATIONS = {"sum", "mean", "median", "count", "nunique", "min", "max"}
 SUPPORTED_FORMATS = {".csv", ".xlsx", ".xlsm", ".json"}
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+
+
+def read_uploaded_csv(file_name: str, content: bytes, max_bytes: int = MAX_UPLOAD_BYTES) -> pd.DataFrame:
+    """Safely parse an in-memory CSV upload without writing it to disk."""
+    if Path(file_name).suffix.lower() != ".csv":
+        raise ValueError("Please upload a file with the .csv extension.")
+    if not content:
+        raise ValueError("The uploaded file is empty.")
+    if len(content) > max_bytes:
+        raise ValueError(f"The file exceeds the {max_bytes // (1024 * 1024)} MB upload limit.")
+    decoded = None
+    encoding_used = None
+    for encoding in ("utf-8-sig", "utf-8", "cp1252"):
+        try:
+            decoded = content.decode(encoding)
+            encoding_used = encoding
+            break
+        except UnicodeDecodeError:
+            continue
+    if decoded is None:
+        raise ValueError("Could not decode this CSV. Save it as UTF-8 and upload it again.")
+    if "\x00" in decoded:
+        raise ValueError("The file contains binary or invalid text data, not a readable CSV.")
+    try:
+        header = next(csv.reader(io.StringIO(decoded), strict=True), None)
+    except csv.Error as exc:
+        raise ValueError(f"Malformed CSV header: {exc}") from exc
+    if not header or all(not str(item).strip() for item in header):
+        raise ValueError("The CSV is missing a header row.")
+    cleaned = [str(item).strip() for item in header]
+    if any(not name for name in cleaned):
+        raise ValueError("Every column must have a non-empty header.")
+    duplicates = sorted({name for name in cleaned if cleaned.count(name) > 1})
+    if duplicates:
+        raise ValueError("Duplicate column names are not supported: " + ", ".join(duplicates))
+    try:
+        frame = pd.read_csv(io.StringIO(decoded), encoding=encoding_used, on_bad_lines="error")
+    except (pd.errors.ParserError, UnicodeError, csv.Error, ValueError) as exc:
+        raise ValueError(f"Could not parse this CSV: {exc}") from exc
+    if frame.empty:
+        raise ValueError("The CSV has headers but no data rows.")
+    if frame.shape[1] == 0:
+        raise ValueError("The CSV has no columns.")
+    frame.columns = cleaned
+    return frame.copy()
+
+
+def profile_frame(frame: pd.DataFrame, source: str = "uploaded CSV") -> dict[str, Any]:
+    """Return a JSON-friendly profile for display, without modifying frame."""
+    dates, numeric, categorical = [], [], []
+    columns = []
+    for column in frame.columns:
+        series = frame[column]
+        name_hint = any(token in str(column).lower() for token in ("date", "time", "timestamp"))
+        date_shaped = (not pd.api.types.is_numeric_dtype(series) and
+                       series.dropna().astype(str).head(30).str.contains(
+                           r"(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})",
+                           regex=True).mean() >= 0.6)
+        parsed = pd.to_datetime(series, errors="coerce") if name_hint or date_shaped else None
+        is_date = parsed is not None and len(series) > 0 and parsed.notna().mean() >= 0.8
+        if is_date:
+            dates.append(column)
+        elif pd.api.types.is_numeric_dtype(series):
+            numeric.append(column)
+        else:
+            categorical.append(column)
+        columns.append({"name": str(column), "dtype": str(series.dtype),
+                        "missing": int(series.isna().sum()), "unique": int(series.nunique(dropna=True)),
+                        "kind": "date" if is_date else "numeric" if column in numeric else "categorical"})
+    return {"source": source, "rows": int(len(frame)), "columns_count": int(len(frame.columns)),
+            "duplicate_rows": int(frame.duplicated().sum()), "numeric": numeric,
+            "categorical": categorical, "dates": dates, "columns": columns,
+            "summary": frame[numeric].describe().round(3).to_dict() if numeric else {}}
+
+
+def generate_dashboard_spec(frame: pd.DataFrame, prompt: str, title: str | None = None) -> dict[str, Any]:
+    """Generate a useful rule-based dashboard specification; no model call is made."""
+    profile = profile_frame(frame)
+    numeric, categories, dates = profile["numeric"], profile["categorical"], profile["dates"]
+    if not (numeric or categories):
+        raise ValueError("This dataset has no usable numeric or categorical columns for charts.")
+    prompt_lower = prompt.lower()
+    metric = next((c for token in ("sales", "revenue", "amount", "price", "value", "quantity")
+                   for c in numeric if token in str(c).lower()), numeric[0] if numeric else None)
+    top_match = __import__("re").search(r"top\s+(\d+)", prompt_lower)
+    top_category = next((c for c in categories if str(c).lower().rstrip("s") in prompt_lower), None) if top_match else None
+    mentioned_categories = [c for c in categories if str(c).lower() in prompt_lower]
+    category = top_category or (mentioned_categories[0] if mentioned_categories else None) or next(
+        (c for token in ("region", "product", "category", "species", "type")
+         for c in categories if token in str(c).lower()), categories[0] if categories else None
+    )
+    day = dates[0] if dates else None
+    charts: list[dict[str, Any]] = []
+    if day and metric:
+        charts.append({"type": "line", "title": f"{metric} over time", "x": day, "y": metric,
+                       "aggregation": "sum", "group_by": "month", "x_label": day, "y_label": metric})
+    if category and metric:
+        item_limit = min(50, max(1, int(top_match.group(1)))) if top_match else 15
+        charts.append({"type": "bar", "title": f"{metric} by {category}", "x": category, "y": metric,
+                       "aggregation": "sum", "sort_desc": True, "limit": item_limit,
+                       "x_label": category, "y_label": metric})
+    elif category:
+        charts.append({"type": "bar", "title": f"Records by {category}", "x": category, "aggregation": "count"})
+    if metric and category:
+        charts.append({"type": "box", "title": f"{metric} distribution by {category}", "x": category,
+                       "y": metric, "x_label": category, "y_label": metric})
+    elif metric:
+        charts.append({"type": "histogram", "title": f"{metric} distribution", "x": metric, "x_label": metric})
+    if len(charts) < 3 and len(numeric) >= 2:
+        charts.append({"type": "scatter", "title": f"{numeric[0]} vs {numeric[1]}", "x": numeric[0],
+                       "y": numeric[1], "color": category, "x_label": numeric[0], "y_label": numeric[1]})
+    if len(charts) < 3 and category:
+        charts.append({"type": "pie", "title": f"Share by {category}", "x": category, "aggregation": "count"})
+    if len(charts) < 3 and numeric:
+        charts.append({"type": "histogram", "title": f"{numeric[0]} distribution", "x": numeric[0]})
+    if not charts and categories:
+        charts.append({"type": "bar", "title": f"Records by {categories[0]}", "x": categories[0], "aggregation": "count"})
+    kpis = [{"label": "Records", "column": "__rows__", "aggregation": "count"}]
+    if metric:
+        kpis.extend([{"label": f"Total {metric}", "column": metric, "aggregation": "sum", "decimals": 2},
+                     {"label": f"Average {metric}", "column": metric, "aggregation": "mean", "decimals": 2}])
+    if category:
+        kpis.append({"label": f"Unique {category}", "column": category, "aggregation": "nunique"})
+    if "scatter" in prompt_lower and len(numeric) >= 2:
+        charts[-1] = {"type": "scatter", "title": f"{numeric[0]} vs {numeric[1]}", "x": numeric[0],
+                      "y": numeric[1], "color": category, "x_label": numeric[0], "y_label": numeric[1]}
+    elif "histogram" in prompt_lower and metric:
+        charts[-1] = {"type": "histogram", "title": f"{metric} distribution", "x": metric, "x_label": metric}
+    elif "pie" in prompt_lower and category:
+        charts[-1] = {"type": "pie", "title": f"Share by {category}", "x": category, "aggregation": "count"}
+    filter_columns = list(dict.fromkeys(categories[:3] + ([day] if day else [])))
+    filters = [{"column": c, "label": str(c), "type": "auto"} for c in filter_columns]
+    return {"title": title or "Data Explorer", "subtitle": "Generated from your uploaded dataset and dashboard request.",
+            "filters": filters, "kpis": kpis[:4], "charts": charts[:4], "generation_mode": "rule-based"}
 
 
 def load_dataset(path: str | Path) -> pd.DataFrame:
@@ -276,7 +413,7 @@ def build_figure(data: pd.DataFrame, spec: dict[str, Any]):
                          title=spec.get("title"), labels=labels)
 
     fig.update_layout(
-        template="plotly_white",
+        template="plotly_dark",
         height=int(spec.get("height", 360)),
         margin={"l": 18, "r": 18, "t": 58, "b": 24},
         legend_title_text=spec.get("legend_title", ""),

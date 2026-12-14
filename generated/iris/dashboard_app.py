@@ -2,16 +2,26 @@
 from __future__ import annotations
 
 import html
+import hashlib
 import json
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
-from dashboard_core import apply_filters, build_figure, calculate_metric, load_dataset
+from dashboard_core import (MAX_UPLOAD_BYTES, apply_filters, build_figure, calculate_metric,
+                            generate_dashboard_spec, load_dataset, profile_frame, read_uploaded_csv)
 
 APP_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = APP_DIR / "dashboard_config.json"
+
+
+def _format_file_size(size_bytes: int) -> str:
+    if size_bytes < 1024:
+        return f"{size_bytes} B"
+    if size_bytes < 1024 * 1024:
+        return f"{size_bytes / 1024:.1f} KB"
+    return f"{size_bytes / (1024 * 1024):.2f} MB"
 
 st.set_page_config(
     page_title="Dashboard Builder",
@@ -23,16 +33,42 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-      .main .block-container { padding-top: 2rem; padding-bottom: 2.5rem; max-width: 1440px; }
+      .stApp { background: #0b1020; color: #e5e7eb; }
+      .main .block-container { padding-top: 1.5rem; padding-bottom: 2.5rem; max-width: 1440px; }
+      .main [data-testid="stMarkdownContainer"] p, .main label { color: #d1d5db; }
       .dashboard-eyebrow { color: #64748b; font-size: 0.78rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
-      .dashboard-title { color: #0f172a; font-size: clamp(1.8rem, 3vw, 2.55rem); font-weight: 750; letter-spacing: -.04em; margin: .2rem 0 .35rem 0; }
-      .dashboard-subtitle { color: #64748b; font-size: 1rem; margin-bottom: 1.1rem; }
-      div[data-testid="stMetric"] { background: #ffffff; border: 1px solid #e2e8f0; padding: 1rem 1.1rem; border-radius: 14px; box-shadow: 0 3px 12px rgba(15,23,42,.035); }
-      div[data-testid="stMetricLabel"] { color: #64748b; font-weight: 600; }
-      div[data-testid="stMetricValue"] { color: #0f172a; font-weight: 750; }
-      .section-heading { color: #0f172a; font-size: 1.05rem; font-weight: 700; margin: 1.1rem 0 .5rem 0; }
-      .chart-heading { color: #0f172a; font-size: .98rem; font-weight: 650; margin: .35rem 0 .45rem 0; }
-      [data-testid="stSidebar"] { border-right: 1px solid #e2e8f0; }
+      .dashboard-title { color: #f8fafc; font-size: clamp(1.8rem, 3vw, 2.55rem); font-weight: 750; letter-spacing: -.04em; margin: .2rem 0 .35rem 0; }
+      .dashboard-subtitle { color: #aab6ca; font-size: 1rem; margin-bottom: 1.1rem; }
+      div[data-testid="stMetric"] { background: #151d31; border: 1px solid #28344d; padding: 1rem 1.1rem; border-radius: 14px; }
+      div[data-testid="stMetricLabel"] { color: #aab6ca; font-weight: 600; white-space: normal; line-height: 1.3; min-height: 2.3rem; }
+      div[data-testid="stMetricValue"] { color: #f8fafc; font-weight: 750; white-space: normal; overflow-wrap: anywhere; font-size: clamp(1.45rem, 2vw, 2rem); }
+      .section-heading { color: #f8fafc; font-size: 1.05rem; font-weight: 700; margin: 1.1rem 0 .5rem 0; }
+      .chart-heading { color: #f8fafc; font-size: .98rem; font-weight: 650; margin: .35rem 0 .45rem 0; }
+      [data-testid="stSidebar"] { border-right: 1px solid #28344d; }
+      @media (max-width: 1200px) {
+        .st-key-kpi-grid [data-testid="stHorizontalBlock"] {
+          display: grid !important;
+          grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+          gap: .85rem !important;
+        }
+        .st-key-kpi-grid [data-testid="column"] {
+          width: auto !important;
+          min-width: 0 !important;
+          flex: initial !important;
+        }
+      }
+      @media (max-width: 1000px) {
+        [class*="st-key-chart-row-"] [data-testid="stHorizontalBlock"] {
+          display: grid !important;
+          grid-template-columns: minmax(0, 1fr) !important;
+          gap: 1.1rem !important;
+        }
+        [class*="st-key-chart-row-"] [data-testid="column"] {
+          width: auto !important;
+          min-width: 0 !important;
+          flex: initial !important;
+        }
+      }
     </style>
     """,
     unsafe_allow_html=True,
@@ -62,6 +98,7 @@ def _safe_dataset_path(relative_path: str) -> Path:
 
 def _filter_sidebar(data: pd.DataFrame, filter_specs: list[dict]) -> dict:
     selections: dict = {}
+    date_columns = set(profile_frame(data).get("dates", []))
     st.sidebar.markdown("## Filters")
     st.sidebar.caption("Selections update all KPI cards and charts.")
 
@@ -77,12 +114,10 @@ def _filter_sidebar(data: pd.DataFrame, filter_specs: list[dict]) -> dict:
         if filter_type == "auto":
             if pd.api.types.is_numeric_dtype(series):
                 filter_type = "numeric"
+            elif column in date_columns:
+                filter_type = "date"
             else:
-                parsed = pd.to_datetime(series, errors="coerce")
-                if parsed.notna().mean() >= 0.8 and parsed.notna().any():
-                    filter_type = "date"
-                else:
-                    filter_type = "categorical"
+                filter_type = "categorical"
 
         if filter_type == "categorical":
             values = sorted(series.dropna().unique().tolist(), key=lambda value: str(value).casefold())
@@ -146,6 +181,77 @@ def _filter_sidebar(data: pd.DataFrame, filter_specs: list[dict]) -> dict:
 
 
 def main() -> None:
+    st.markdown('<div class="dashboard-eyebrow">DASHBOARD BUILDER</div>', unsafe_allow_html=True)
+    st.markdown('<div class="dashboard-title">Build a dashboard from your CSV</div>', unsafe_allow_html=True)
+    st.markdown('<div class="dashboard-subtitle">Upload a dataset, review its profile, then describe the view you want.</div>', unsafe_allow_html=True)
+    upload = st.file_uploader("Upload a CSV file", type=["csv"], help=f"Maximum file size: {MAX_UPLOAD_BYTES // (1024 * 1024)} MB. Files stay in memory for this session.")
+    uploaded_frame = st.session_state.get("uploaded_frame")
+    if upload is not None:
+        content = upload.getvalue()
+        fingerprint = hashlib.sha256(content).hexdigest()
+        if st.session_state.get("uploaded_fingerprint") != fingerprint:
+            try:
+                uploaded_frame = read_uploaded_csv(upload.name, content)
+                st.session_state["uploaded_frame"] = uploaded_frame
+                st.session_state["uploaded_fingerprint"] = fingerprint
+                st.session_state["uploaded_name"] = upload.name
+                st.session_state["uploaded_size"] = len(content)
+                st.session_state.pop("generated_spec", None)
+            except ValueError as exc:
+                st.error(str(exc))
+                st.session_state.pop("uploaded_frame", None)
+                uploaded_frame = None
+        else:
+            uploaded_frame = st.session_state.get("uploaded_frame")
+    if uploaded_frame is not None:
+        safe_name = html.escape(str(st.session_state.get("uploaded_name", "CSV")))
+        st.success(f"{safe_name} uploaded successfully · {len(uploaded_frame):,} rows · {len(uploaded_frame.columns):,} columns · {_format_file_size(st.session_state.get('uploaded_size', 0))}")
+        st.markdown("### Data preview")
+        st.dataframe(uploaded_frame.head(10), width="stretch", hide_index=True)
+        profile = profile_frame(uploaded_frame, st.session_state.get("uploaded_name", "uploaded CSV"))
+        st.markdown("### Dataset profile")
+        st.caption(f"{profile['rows']:,} rows · {profile['columns_count']:,} columns · {profile['duplicate_rows']:,} duplicate records")
+        st.dataframe(pd.DataFrame(profile["columns"]), width="stretch", hide_index=True)
+        if profile["summary"]:
+            with st.expander("Numeric summary", expanded=False):
+                st.dataframe(pd.DataFrame(profile["summary"]).T, width="stretch")
+        st.markdown("### Describe Your Dashboard")
+        prompt = st.text_area("Dashboard request", placeholder="Create a sales dashboard showing monthly sales trends, regional performance, top 10 products, total revenue, and interactive region filters.", key="dashboard_prompt", label_visibility="collapsed")
+        generate = st.button("Generate Dashboard", type="primary", disabled=uploaded_frame is None or not bool(prompt.strip()), use_container_width=True)
+        if generate:
+            with st.spinner("Building your dashboard from the uploaded data…"):
+                try:
+                    spec = generate_dashboard_spec(uploaded_frame, prompt.strip(), title="Custom Data Dashboard")
+                    st.session_state["generated_spec"] = spec
+                    st.session_state["generated_prompt"] = prompt.strip()
+                except (ValueError, TypeError, KeyError) as exc:
+                    st.error(f"Dashboard generation failed: {exc}")
+        spec = st.session_state.get("generated_spec")
+        if spec:
+            st.success("Dashboard generated using the transparent rule-based generator. No LLM or external service was used.")
+            st.caption("Request: " + st.session_state.get("generated_prompt", ""))
+            selections = _filter_sidebar(uploaded_frame, spec.get("filters", []))
+            filtered = apply_filters(uploaded_frame, selections)
+            st.markdown("### Key metrics")
+            with st.container(key="dynamic-kpi-grid"):
+                cols = st.columns(min(4, len(spec["kpis"])))
+                for index, kpi in enumerate(spec["kpis"]):
+                    with cols[index]:
+                        st.metric(kpi["label"], calculate_metric(filtered, kpi))
+            st.markdown("### Visual analysis")
+            for start in range(0, len(spec["charts"]), 2):
+                chart_cols = st.columns(2)
+                for offset, chart in enumerate(spec["charts"][start:start + 2]):
+                    with chart_cols[offset]:
+                        st.markdown(f"**{html.escape(str(chart['title']))}**")
+                        try:
+                            st.plotly_chart(build_figure(filtered, chart), width="stretch", config={"displaylogo": False})
+                        except (ValueError, TypeError, KeyError) as exc:
+                            st.info(f"This chart is not available for the current data: {exc}")
+            st.caption(f"Showing {len(filtered):,} filtered rows. Missing values are excluded only where a metric or chart requires them.")
+
+    st.divider()
+    st.markdown("### Iris Species Explorer")
     config = _load_config()
     try:
         dataset_path = _safe_dataset_path(config.get("data_file", ""))
@@ -172,22 +278,23 @@ def main() -> None:
         st.info("No KPI cards were configured.")
     else:
         st.markdown('<div class="section-heading">At a glance</div>', unsafe_allow_html=True)
-        kpi_columns = st.columns(min(4, len(config["kpis"])))
-        for index, kpi in enumerate(config["kpis"]):
-            with kpi_columns[index % len(kpi_columns)]:
-                st.metric(
-                    label=kpi.get("label", "Metric"),
-                    value=calculate_metric(filtered, kpi),
-                    help=kpi.get("help"),
-                )
+        with st.container(key="kpi-grid"):
+            kpi_columns = st.columns(min(4, len(config["kpis"])))
+            for index, kpi in enumerate(config["kpis"]):
+                with kpi_columns[index % len(kpi_columns)]:
+                    st.metric(
+                        label=kpi.get("label", "Metric"),
+                        value=calculate_metric(filtered, kpi),
+                        help=kpi.get("help"),
+                    )
 
     st.markdown('<div class="section-heading">Visual analysis</div>', unsafe_allow_html=True)
     charts = config.get("charts", [])
     for start in range(0, len(charts), 2):
-        chart_columns = st.columns(2)
-        for offset, spec in enumerate(charts[start:start + 2]):
-            with chart_columns[offset]:
-                with st.container():
+        with st.container(key=f"chart-row-{start // 2}"):
+            chart_columns = st.columns(2)
+            for offset, spec in enumerate(charts[start:start + 2]):
+                with chart_columns[offset]:
                     try:
                         # Render the chart title once in Streamlit and suppress the
                         # Plotly layout title so it cannot appear a second time.

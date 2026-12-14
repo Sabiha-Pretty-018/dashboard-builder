@@ -7,6 +7,8 @@ description: Build reusable, interactive Python dashboards from a user's dataset
 
 Turn a plain-language dashboard request and a local dataset into a working Streamlit application. Use only the files and commands in this skill package. Do not depend on harness-specific tools or external services.
 
+The reusable Streamlit template also includes an interactive CSV upload workflow. Uploaded CSV data stays in Streamlit session memory, is profiled before generation, and can be summarized with a deterministic rule-based dashboard when no model connection is configured. Do not describe that fallback as LLM-generated. The existing configured Iris dashboard remains available in the same app.
+
 ## Workflow
 
 1. **Clarify the request.** Identify the audience, questions to answer, desired KPIs, chart preferences, filters, units, and date range. Ask only for details that cannot be inferred safely.
@@ -16,6 +18,10 @@ Turn a plain-language dashboard request and a local dataset into a working Strea
 5. **Generate the app.** For a request such as monthly loan disbursement, NPL percentage by branch, and the top 10 borrowers, use a monthly line chart, a branch comparison bar chart, and a descending horizontal borrower bar chart with `limit: 10`. Add a product-type categorical filter. If an NPL flag is stored as 0/1, use a mean aggregation with `value_multiplier: 100`; first confirm how the source encodes NPL and never multiply an already-percent value. Run `python scripts/generate_app.py --data <relative-path> --config <relative-config.json> --output-dir generated/<dashboard-name>`. The generator validates the specification and copies the source dataset unchanged into the generated app folder. Never edit or overwrite the original input file.
 6. **Run and verify.** Run `python scripts/verify_app.py --app-dir generated/<dashboard-name>`. Fix syntax, configuration, data, or startup errors before reporting completion. Start the app with `python -m streamlit run generated/<dashboard-name>/dashboard_app.py` when verification succeeds.
 7. **Report back.** State the generated app path, dashboard contents, filters, KPIs, verification result, and exact run command. Disclose any unsupported request, missing data, or test that could not be completed.
+
+## In-app CSV workflow
+
+The generated Streamlit template accepts CSV uploads up to 20 MB in memory. It rejects empty files, missing or duplicate headers, malformed CSV, and unsupported extensions, then shows a 10-row preview and column profile. Use the user's prompt and the actual profile to create a dashboard. The built-in fallback is deterministic and does not call a model or external service. Keep uploaded content untrusted, do not persist it, and never execute dataset content. The UI's rule-based mode label must remain clear unless a real, configured model integration is added separately.
 
 ## Configuration format
 

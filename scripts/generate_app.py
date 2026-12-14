@@ -116,7 +116,7 @@ def main() -> int:
         )
         (output_dir / ".streamlit").mkdir(exist_ok=True)
         (output_dir / ".streamlit" / "config.toml").write_text(
-            "[browser]\ngatherUsageStats = false\n\n[server]\nheadless = true\n\n",
+            "[browser]\ngatherUsageStats = false\n\n[server]\nheadless = true\nmaxUploadSize = 20\n\n[theme]\nbase = \"dark\"\nprimaryColor = \"#7c9cff\"\nbackgroundColor = \"#0b1020\"\nsecondaryBackgroundColor = \"#151d31\"\ntextColor = \"#e5e7eb\"\n\n",
             encoding="utf-8",
         )
         write_generated_readme(output_dir, str(config["title"]))

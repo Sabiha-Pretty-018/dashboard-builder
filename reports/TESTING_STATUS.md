@@ -1,18 +1,11 @@
 # Build Validation Status
 
-The following checks were completed while preparing this package:
+## Current local validation
 
-- Python syntax compilation for the helper scripts, dashboard template, and tests.
-- 12 automated unit/integration tests passed.
-- Data profiling completed for both included UCI datasets.
-- Both example dashboard configurations passed validation and generated app folders successfully.
-- Static app verification passed for both generated examples.
-- SHA-256 checks confirmed that the original datasets were not modified and that generated copies match the originals.
+- Python 3.11.9 with the dependencies in `requirements.txt` installed.
+- Automated unit and integration tests cover CSV parsing, profiling, chart creation, filtering, KPI calculations, data integrity, and the Streamlit upload/prompt/generation flow using both Iris and synthetic sales data.
+- Invalid extension, empty file, missing header, duplicate columns, malformed CSV, file-size limit, CP1252 decoding, and missing-value handling are covered.
+- `python scripts/verify_app.py --app-dir generated/iris` passed AppTest execution and a local Streamlit health check.
+- The Iris generation manifest's previous SHA-256 values did not match either checked-in Iris CSV; the manifest was corrected to the matching source and bundled file digest.
 
-The following checks still require the target computer and selected agent software:
-
-- Full Streamlit server startup and browser interaction after installing `requirements.txt`.
-- Running the same skill in two different agent harnesses, with at least one local model, using two datasets.
-- Capturing genuine screenshots and recording actual model versions, failures, and fixes in the submission report.
-
-Do not mark these remaining checks as passed until they have been run and observed.
+Cross-harness execution with a local model and screenshots still require the user's target harnesses and should be recorded only after those runs occur. The Streamlit upload generator is intentionally rule-based because this repository has no model connection.

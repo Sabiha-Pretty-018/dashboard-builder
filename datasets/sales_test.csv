@@ -1,0 +1,13 @@
+Date,Product,Region,Sales,Quantity,Category
+2025-01-03,Widget A,North,1200,10,Hardware
+2025-01-18,Widget B,South,850,7,Hardware
+2025-02-02,Widget A,East,1450,12,Hardware
+2025-02-14,Widget C,West,620,5,Software
+2025-03-05,Widget B,North,980,8,Hardware
+2025-03-19,Widget C,South,710,6,Software
+2025-04-01,Widget A,West,1325,11,Hardware
+2025-04-22,Widget B,East,1100,9,Hardware
+2025-05-10,Widget C,North,missing,4,Software
+2025-05-27,Widget A,South,1600,13,Hardware
+2025-06-08,Widget B,West,1050,8,Hardware
+2025-06-21,Widget C,East,760,6,Software
