@@ -1,0 +1,11 @@
+{
+  "dashboard_title": "Iris Species Explorer",
+  "source_file": "iris.csv",
+  "copied_file": "data/iris.csv",
+  "source_sha256": "b6b8efc86732bc48c9fbddba53e2c191fd4f263c0ee98e2b1b7d3543e8d2121d",
+  "copy_sha256": "b6b8efc86732bc48c9fbddba53e2c191fd4f263c0ee98e2b1b7d3543e8d2121d",
+  "row_count": 150,
+  "column_count": 5,
+  "chart_count": 4,
+  "source_file_modified": false
+}

@@ -1,0 +1,85 @@
+{
+  "title": "Iris Species Explorer",
+  "subtitle": "Compare flower measurements and explore differences across the three Iris species.",
+  "data_label": "UCI Iris dataset",
+  "filters": [
+    {
+      "column": "species",
+      "label": "Species",
+      "type": "categorical"
+    },
+    {
+      "column": "petal_length_cm",
+      "label": "Petal length (cm)",
+      "type": "numeric"
+    }
+  ],
+  "kpis": [
+    {
+      "label": "Flowers in view",
+      "column": "__rows__",
+      "aggregation": "count",
+      "decimals": 0
+    },
+    {
+      "label": "Species represented",
+      "column": "species",
+      "aggregation": "nunique",
+      "decimals": 0
+    },
+    {
+      "label": "Average petal length",
+      "column": "petal_length_cm",
+      "aggregation": "mean",
+      "suffix": " cm",
+      "decimals": 2
+    },
+    {
+      "label": "Average sepal length",
+      "column": "sepal_length_cm",
+      "aggregation": "mean",
+      "suffix": " cm",
+      "decimals": 2
+    }
+  ],
+  "charts": [
+    {
+      "type": "scatter",
+      "title": "Sepal Length vs. Petal Length",
+      "x": "sepal_length_cm",
+      "y": "petal_length_cm",
+      "color": "species",
+      "x_label": "Sepal length (cm)",
+      "y_label": "Petal length (cm)"
+    },
+    {
+      "type": "bar",
+      "title": "Average Petal Length by Species",
+      "x": "species",
+      "y": "petal_length_cm",
+      "aggregation": "mean",
+      "x_label": "Species",
+      "y_label": "Average petal length (cm)",
+      "sort_desc": true
+    },
+    {
+      "type": "box",
+      "title": "Sepal Width Distribution",
+      "x": "species",
+      "y": "sepal_width_cm",
+      "x_label": "Species",
+      "y_label": "Sepal width (cm)"
+    },
+    {
+      "type": "histogram",
+      "title": "Petal Length Distribution",
+      "x": "petal_length_cm",
+      "color": "species",
+      "x_label": "Petal length (cm)",
+      "y_label": "Number of flowers",
+      "nbins": 18
+    }
+  ],
+  "data_file": "data/iris.csv",
+  "source_file_name": "iris.csv"
+}
