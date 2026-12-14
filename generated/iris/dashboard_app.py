@@ -3,17 +3,36 @@ from __future__ import annotations
 
 import html
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
+import sys
 
 import pandas as pd
 import streamlit as st
 
-from dashboard_core import (MAX_UPLOAD_BYTES, apply_filters, build_figure, calculate_metric,
-                            generate_dashboard_spec, load_dataset, profile_frame, read_uploaded_csv)
-
 APP_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = APP_DIR / "dashboard_config.json"
+
+# Load the core beside this generated app explicitly. This avoids a different
+# dashboard_core.py elsewhere on sys.path (or cached by Streamlit) being used.
+CORE_PATH = APP_DIR / "dashboard_core.py"
+CORE_MODULE_NAME = "_dashboard_builder_generated_core"
+core_spec = importlib.util.spec_from_file_location(CORE_MODULE_NAME, CORE_PATH)
+if core_spec is None or core_spec.loader is None:
+    raise ImportError(f"Could not load dashboard core from {CORE_PATH}")
+dashboard_core = importlib.util.module_from_spec(core_spec)
+sys.modules[CORE_MODULE_NAME] = dashboard_core
+core_spec.loader.exec_module(dashboard_core)
+
+MAX_UPLOAD_BYTES = dashboard_core.MAX_UPLOAD_BYTES
+apply_filters = dashboard_core.apply_filters
+build_figure = dashboard_core.build_figure
+calculate_metric = dashboard_core.calculate_metric
+generate_dashboard_spec = dashboard_core.generate_dashboard_spec
+load_dataset = dashboard_core.load_dataset
+profile_frame = dashboard_core.profile_frame
+read_uploaded_csv = dashboard_core.read_uploaded_csv
 
 
 def _format_file_size(size_bytes: int) -> str:

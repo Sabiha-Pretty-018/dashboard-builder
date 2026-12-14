@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+import types
 import unittest
 from pathlib import Path
 
@@ -17,6 +18,31 @@ from streamlit.testing.v1 import AppTest  # noqa: E402
 
 
 class UploadDashboardTests(unittest.TestCase):
+    def test_generated_app_uses_its_local_core_despite_stale_module_cache(self):
+        # Streamlit can keep imported modules cached across reruns. Simulate a
+        # conflicting module already loaded under the generic dashboard_core name.
+        stale_core = types.ModuleType("dashboard_core")
+        previous_core = sys.modules.get("dashboard_core")
+        sys.modules["dashboard_core"] = stale_core
+        try:
+            app = AppTest.from_file(str(ROOT / "generated" / "iris" / "dashboard_app.py")).run()
+            self.assertEqual(len(app.exception), 0)
+            loaded_core = sys.modules["_dashboard_builder_generated_core"]
+            self.assertEqual(
+                Path(loaded_core.__file__).resolve(),
+                (ROOT / "generated" / "iris" / "dashboard_core.py").resolve(),
+            )
+            for name in (
+                "MAX_UPLOAD_BYTES", "apply_filters", "build_figure", "calculate_metric",
+                "generate_dashboard_spec", "load_dataset", "profile_frame", "read_uploaded_csv",
+            ):
+                self.assertTrue(hasattr(loaded_core, name), name)
+        finally:
+            if previous_core is None:
+                sys.modules.pop("dashboard_core", None)
+            else:
+                sys.modules["dashboard_core"] = previous_core
+
     def test_iris_profile_and_dynamic_charts(self):
         frame = pd.read_csv(ROOT / "datasets" / "iris.csv")
         profile = profile_frame(frame, "iris.csv")
